@@ -138,6 +138,31 @@ export function createProxyHandler(options: ProxyHandlerOptions = {}): Handler {
             !isSseRequest(context.req.raw, route.upstream)
         )
             route.earlyKeepalive = false;
+
+        // Early keepalive commits a 200 before the slow work. The request
+        // body must be fully received before that: Heroku's router drops a
+        // connection whose response starts while the body is still being
+        // uploaded (H28), leaving the client with only `: keepalive`.
+        let prereadBody: Uint8Array<ArrayBuffer> | undefined;
+        if (
+            route.earlyKeepalive &&
+            !openAICall &&
+            context.req.method.toUpperCase() !== "GET"
+        ) {
+            try {
+                prereadBody = await readBodyWithLimit(
+                    context.req.raw,
+                    maxRequestBytes,
+                    context.req.raw.signal
+                );
+            } catch (error) {
+                if (context.req.raw.signal.aborted)
+                    return errorResponse(499, "Client disconnected");
+                if (error instanceof RequestTooLargeError)
+                    return errorResponse(413, error.message);
+                throw error;
+            }
+        }
         const headers = openAICall
             ? toGeminiHeaders(
                   createUpstreamHeaders(context.req.raw.headers),
@@ -202,7 +227,8 @@ export function createProxyHandler(options: ProxyHandlerOptions = {}): Handler {
                           context.req.raw,
                           route,
                           maxRequestBytes,
-                          abortController.signal
+                          abortController.signal,
+                          prereadBody
                       );
                 abortController.signal.throwIfAborted();
                 const prepared = performance.now();

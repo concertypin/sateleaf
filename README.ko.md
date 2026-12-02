@@ -381,7 +381,7 @@ PDF 변환·업스트림 헤더 대기부터 보호하려면 `earlykeepalive`를
 .../proxy/YOUR_PROXY_SECRET/mode_balanced,fontsize_1,earlykeepalive/generativelanguage.googleapis.com/v1beta/models/MODEL:streamGenerateContent?alt=sse
 ```
 
-이 모드는 URL 인증과 설정 검증 직후 HTTP 200 및 SSE keepalive를 보내고 처리를 시작합니다.
+이 모드는 URL 인증과 설정 검증, 요청 본문 수신을 마친 뒤 HTTP 200 및 SSE keepalive를 보내고 처리를 시작합니다. 본문 업로드가 끝나기 전에 응답을 시작하면 프록시가 연결을 끊을 수 있어서(Heroku는 H28) 본문을 먼저 받으며, 그래서 너무 큰 본문에는 실제 413을 돌려줍니다.
 SSE 요청(`alt=sse` 또는 `Accept: text/event-stream`)에만 적용되며, SSE가 아니거나 HEAD인 요청은 `earlykeepalive`가 없는 것처럼 처리되어 업스트림 상태와 본문을 그대로 돌려줍니다.
 `nokeepalive`와 `earlykeepalive`는 함께 사용할 수 없습니다.
 선제 응답 후에는 업스트림 HTTP 상태·헤더를 클라이언트 응답에 반영할 수 없습니다.

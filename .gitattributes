@@ -1,1 +1,3 @@
+# Keep LF everywhere (formatters write LF; avoids CRLF churn on Windows)
+* text=auto eol=lf
 pnpm-lock.yaml -diff

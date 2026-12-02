@@ -307,8 +307,11 @@ Opt in to protection during preparation and upstream header waits with `earlykee
 .../proxy/YOUR_PROXY_SECRET/mode_balanced,fontsize_1,earlykeepalive/generativelanguage.googleapis.com/v1beta/models/MODEL:streamGenerateContent?alt=sse
 ```
 
-After authenticating the URL and validating settings, this mode sends HTTP 200
-and an SSE keepalive before starting preparation. It applies to SSE requests (`alt=sse` or
+After authenticating the URL, validating settings, and receiving the whole
+request body, this mode sends HTTP 200 and an SSE keepalive before starting
+preparation. The body is read first because a response that starts while the
+body is still uploading can be cut off by proxies (Heroku answers it with H28);
+an oversized body therefore still gets a real 413. It applies to SSE requests (`alt=sse` or
 `Accept: text/event-stream`); a non-SSE or HEAD request is proxied as if
 `earlykeepalive` were absent, with the upstream status and body as is. `nokeepalive` and `earlykeepalive`
 cannot be combined. Upstream status and headers cannot replace the early response.

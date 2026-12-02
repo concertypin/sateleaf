@@ -158,23 +158,30 @@ test("forwards HEAD requests normally despite earlykeepalive", async () => {
     assert.equal(fetch.mock.calls[0]?.[1]?.method, "HEAD");
 });
 
-test.each([
-    ["{", undefined, 400],
-    ["too large", "2", 413],
-])(
-    "reports body errors through SSE after committing 200",
-    async (body, limit, status) => {
-        if (limit) vi.stubEnv("MAX_REQUEST_BYTES", limit);
-        const fetch = vi.fn<typeof globalThis.fetch>();
-        vi.stubGlobal("fetch", fetch);
-        const response = await app().request(path, { method: "POST", body });
-        assert.equal(response.status, 200);
-        const text = await response.text();
-        assert.include(text, "event: error\n");
-        assert.include(text, String(status));
-        assert.equal(fetch.mock.calls.length, 0);
-    }
-);
+test("reports invalid bodies through SSE after committing 200", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal("fetch", fetch);
+    const response = await app().request(path, { method: "POST", body: "{" });
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.include(text, "event: error\n");
+    assert.include(text, "400");
+    assert.equal(fetch.mock.calls.length, 0);
+});
+
+test("rejects oversized bodies with a real 413 before committing", async () => {
+    vi.stubEnv("MAX_REQUEST_BYTES", "2");
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal("fetch", fetch);
+    const response = await app().request(path, {
+        method: "POST",
+        body: "too large",
+    });
+    // The body is read before the early 200, so its size is known in time
+    // to answer with the real status.
+    assert.equal(response.status, 413);
+    assert.equal(fetch.mock.calls.length, 0);
+});
 
 test("preserves Gemini error details after committing an early HTTP 200", async () => {
     const upstreamBody = {
@@ -288,15 +295,64 @@ test("cancelling the early response aborts fetch while headers are pending", asy
     assert.isTrue(signal.aborted);
 });
 
-test("cancelling the early response cancels a pending request body read", async () => {
-    const reading = deferred<void>();
-    const cancelled = vi.fn<(reason: unknown) => void>();
+test("commits the early response only after the request body arrived", async () => {
+    // Heroku's router drops a connection whose response starts while the
+    // request body is still uploading (H28), so nothing may be sent first.
+    vi.mocked(transformGemini).mockResolvedValue({ contents: [] });
+    vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof globalThis.fetch>(() =>
+            Promise.resolve(
+                new Response("data: done\n\n", {
+                    headers: { "content-type": "text/event-stream" },
+                })
+            )
+        )
+    );
+    let push!: (chunk: string) => void;
+    let close!: () => void;
+    const pulled = deferred<void>();
+    const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+            push = (chunk) => controller.enqueue(encoder.encode(chunk));
+            close = () => controller.close();
+        },
+        pull() {
+            pulled.resolve();
+        },
+    });
+    const init: RequestInit & { duplex: "half" } = {
+        method: "POST",
+        body,
+        duplex: "half",
+    };
+    let settled = false;
+    const responding = Promise.resolve(
+        app().request(new Request(`http://localhost${path}`, init))
+    ).then((response) => {
+        settled = true;
+        return response;
+    });
+
+    await pulled.promise;
+    push('{"contents":');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.isFalse(settled, "responded before the request body was complete");
+
+    push("[]}");
+    close();
+    const response = await responding;
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), ": keepalive\n\ndata: done\n\n");
+});
+
+test("a client disconnect while the body uploads never reaches the upstream", async () => {
     const original = new AbortController();
+    const pulled = deferred<void>();
     const body = new ReadableStream<Uint8Array>({
         pull() {
-            reading.resolve();
+            pulled.resolve();
         },
-        cancel: cancelled,
     });
     const init: RequestInit & { duplex: "half" } = {
         method: "POST",
@@ -306,16 +362,13 @@ test("cancelling the early response cancels a pending request body read", async 
     };
     const fetch = vi.fn<typeof globalThis.fetch>();
     vi.stubGlobal("fetch", fetch);
-    const response = await app().request(
+    const responding = app().request(
         new Request(`http://localhost${path}`, init)
     );
-    await reading.promise;
-    await vi.waitFor(() => assert.isTrue(body.locked));
-    const reader = response.body!.getReader();
-    await reader.read();
-    await reader.cancel();
-    await vi.waitFor(() => assert.equal(cancelled.mock.calls.length, 1));
-    assert.isFalse(original.signal.aborted);
+    await pulled.promise;
+    original.abort();
+    const response = await responding;
+    assert.equal(response.status, 499);
     assert.equal(fetch.mock.calls.length, 0);
 });
 
