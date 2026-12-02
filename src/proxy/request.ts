@@ -19,14 +19,18 @@ export async function createUpstreamBody(
     request: Request,
     route: ProxyRoute,
     maxTransformBytes: number,
-    signal: AbortSignal = request.signal
+    signal: AbortSignal = request.signal,
+    /** Body already read by the caller (early keepalive reads it first) */
+    preread?: Uint8Array<ArrayBuffer>
 ): Promise<UpstreamBody> {
     signal.throwIfAborted();
     const method = request.method.toUpperCase();
     if (method === "GET" || method === "HEAD")
         return { body: null, transformed: false };
 
-    const bytes = await readBodyWithLimit(request, maxTransformBytes, signal);
+    const bytes =
+        preread ??
+        (await readBodyWithLimit(request, maxTransformBytes, signal));
     signal.throwIfAborted();
     if (method !== "POST" || !isGeminiGenerate(route.upstream.pathname))
         return { body: bytes, transformed: false };
@@ -55,7 +59,7 @@ export async function createUpstreamBody(
     }
 }
 
-async function readBodyWithLimit(
+export async function readBodyWithLimit(
     request: Request,
     maxBytes: number,
     signal: AbortSignal
