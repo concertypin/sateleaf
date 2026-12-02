@@ -382,7 +382,7 @@ PDF 변환·업스트림 헤더 대기부터 보호하려면 `earlykeepalive`를
 ```
 
 이 모드는 URL 인증과 설정 검증 직후 HTTP 200 및 SSE keepalive를 보내고 처리를 시작합니다.
-`alt=sse` 또는 `Accept: text/event-stream`으로 SSE 요청임을 명시해야 하며 HEAD는 지원하지 않습니다.
+SSE 요청(`alt=sse` 또는 `Accept: text/event-stream`)에만 적용되며, SSE가 아니거나 HEAD인 요청은 `earlykeepalive`가 없는 것처럼 처리되어 업스트림 상태와 본문을 그대로 돌려줍니다.
 `nokeepalive`와 `earlykeepalive`는 함께 사용할 수 없습니다.
 선제 응답 후에는 업스트림 HTTP 상태·헤더를 클라이언트 응답에 반영할 수 없습니다.
 잘못된 본문, 크기 제한, 업스트림 HTTP 오류 또는 SSE가 아닌 응답은 SSE `error` 이벤트로 전달됩니다.
@@ -502,7 +502,7 @@ SDK가 `/chat/completions`를 덧붙입니다. Vertex AI express 모드에서는
 - `stream: true`: 15초마다 `: keepalive` 주석을 보내는 SSE 응답입니다. 200 이후에 발생한 오류는 `data: {"error":{...,"status":<http status>}}`에 이어 `data: [DONE]`으로 전달되며, OpenAI SDK는 이를 API 오류로 처리합니다.
 - `stream: false`(또는 생략): 먼저 업스트림 응답을 최대 20초까지 기다립니다. 그 안에 온 응답은 오류든 아니든 원래 HTTP 상태 그대로 돌려주므로 OpenAI SDK가 평소처럼 오류를 내고 재시도합니다. 더 늦을 때만 `200 application/json` 응답을 확정하고, 15초마다 개행 문자(JSON에서 의미 없는 공백)를 보낸 뒤 JSON 본문을 보냅니다. 이때 오류는 본문에 `{"error":{...,"status":<http status>}}` 형태로 들어갑니다.
 
-네이티브 요청과 달리 OpenAI 모드의 `earlykeepalive`는 `alt=sse`나 `Accept: text/event-stream` 헤더를 요구하지 않으며 `stream` 필드로 결정합니다. 잘못된 본문 등은 응답이 확정되기 전에 일반 HTTP 오류 상태로 거부됩니다.
+OpenAI 모드에서는 `alt=sse`나 `Accept: text/event-stream` 헤더가 아니라 `stream` 필드로 `earlykeepalive` 적용 방식을 정합니다. 잘못된 본문 등은 응답이 확정되기 전에 일반 HTTP 오류 상태로 거부됩니다.
 
 ## 이미지와 멀티모달 컨텍스트
 

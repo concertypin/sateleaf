@@ -129,16 +129,15 @@ export function createProxyHandler(options: ProxyHandlerOptions = {}): Handler {
                 `${model} is Gemini 4 or later, where PDF folding no longer saves tokens; add the allowgemini4 setting to proxy it anyway`
             );
 
-        // OpenAI calls without `stream` get JSON-whitespace keepalives instead.
+        // A native request that is not SSE (or is HEAD) has no stream to
+        // keep alive early, so it is proxied as if `earlykeepalive` were
+        // absent. OpenAI calls decide by their `stream` field instead.
         if (
             route.earlyKeepalive &&
             !openAICall &&
             !isSseRequest(context.req.raw, route.upstream)
         )
-            return fail(
-                400,
-                "earlykeepalive requires an SSE request (alt=sse or Accept: text/event-stream), excluding HEAD"
-            );
+            route.earlyKeepalive = false;
         const headers = openAICall
             ? toGeminiHeaders(
                   createUpstreamHeaders(context.req.raw.headers),

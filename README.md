@@ -308,8 +308,9 @@ Opt in to protection during preparation and upstream header waits with `earlykee
 ```
 
 After authenticating the URL and validating settings, this mode sends HTTP 200
-and an SSE keepalive before starting preparation. Declare SSE using `alt=sse` or
-`Accept: text/event-stream`; HEAD is excluded. `nokeepalive` and `earlykeepalive`
+and an SSE keepalive before starting preparation. It applies to SSE requests (`alt=sse` or
+`Accept: text/event-stream`); a non-SSE or HEAD request is proxied as if
+`earlykeepalive` were absent, with the upstream status and body as is. `nokeepalive` and `earlykeepalive`
 cannot be combined. Upstream status and headers cannot replace the early response.
 Invalid bodies, size limits, upstream HTTP errors, and non-SSE responses become
 SSE `error` events. For HTTP errors, the event preserves the upstream response in
@@ -494,7 +495,7 @@ Default keepalive applies to streaming responses as for native SSE. With `earlyk
 - `stream: true`: an SSE response with `: keepalive` comments every 15 seconds. An error after the 200 arrives as `data: {"error":{...,"status":<http status>}}` followed by `data: [DONE]`, which OpenAI SDKs surface as an API error.
 - `stream: false` (or omitted): the proxy first waits up to 20 seconds for the upstream. An answer within that time, error or not, is returned as is with its real HTTP status, so OpenAI SDKs raise and retry as usual. Only a slower answer gets a committed `200 application/json` response, with a newline written every 15 seconds as insignificant JSON whitespace, followed by the JSON body; errors then go into the body as `{"error":{...,"status":<http status>}}`.
 
-Unlike native requests, `earlykeepalive` does not require `alt=sse` or an `Accept: text/event-stream` header in OpenAI mode; the `stream` field decides. Invalid bodies are still rejected with a normal HTTP error status before anything is committed.
+In OpenAI mode the `stream` field, not `alt=sse` or an `Accept: text/event-stream` header, decides how `earlykeepalive` applies. Invalid bodies are still rejected with a normal HTTP error status before anything is committed.
 
 ## Media and turn preservation
 

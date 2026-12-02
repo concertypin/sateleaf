@@ -110,8 +110,6 @@ test("returns an initial heartbeat before upstream headers and logs only upstrea
 test.each([
     ["/proxy/wrong/earlykeepalive/example.com/events?alt=sse", "GET", 401],
     ["/proxy/test-secret/unknown/example.com/events?alt=sse", "GET", 400],
-    ["/proxy/test-secret/earlykeepalive/example.com/events", "GET", 400],
-    [path, "HEAD", 400],
 ])(
     "rejects invalid early requests before fetch: %s %s",
     async (url, method, status) => {
@@ -121,6 +119,44 @@ test.each([
         assert.equal(fetch.mock.calls.length, 0);
     }
 );
+
+test("proxies non-SSE native requests normally despite earlykeepalive", async () => {
+    vi.mocked(transformGemini).mockResolvedValue({ contents: [] });
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+        Promise.resolve(
+            Response.json(
+                { error: { code: 503, message: "Overloaded" } },
+                { status: 503 }
+            )
+        )
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    const response = await app().request(
+        "/proxy/test-secret/mode_balanced,fontsize_1,earlykeepalive/example.com/v1/models/model:generateContent",
+        { method: "POST", body: '{"contents":[]}' }
+    );
+
+    // No early 200: the upstream status and JSON body come through as is.
+    assert.equal(response.status, 503);
+    assert.match(response.headers.get("content-type") ?? "", /json/u);
+    const text = await response.text();
+    assert.isFalse(text.startsWith(":"));
+    assert.deepNestedInclude(JSON.parse(text), { "error.code": 503 });
+    assert.equal(fetch.mock.calls.length, 1);
+});
+
+test("forwards HEAD requests normally despite earlykeepalive", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+        Promise.resolve(new Response(null, { status: 204 }))
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    const response = await app().request(path, { method: "HEAD" });
+
+    assert.equal(response.status, 204);
+    assert.equal(fetch.mock.calls[0]?.[1]?.method, "HEAD");
+});
 
 test.each([
     ["{", undefined, 400],
